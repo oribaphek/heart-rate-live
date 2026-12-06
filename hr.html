@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0d">
+<link rel="manifest" href="hr-manifest.json">
+<link rel="icon" type="image/png" href="hr-icon-512.png">
+<link rel="apple-touch-icon" href="hr-icon-512.png">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Heart Rate Live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a gym-wall readout — one huge number, nothing else competing
+   IDEA: the HR display on a treadmill console, seen from three metres away
+   PICTURE: the BPM figure itself, with a heart that beats at your rate and a 2-min trace
+   COLOUR/TYPE: black ground in both themes; zone colour floods the number; Barlow Condensed
+   LAYOUT: number centred, fills the screen; tiny status top, stats + trace bottom */
+:root{color-scheme:dark;--bg:#0b0b0d;--ink:#f4f4f5;--dim:#8b8b93;--z:#f4f4f5}
+*{box-sizing:border-box;min-width:0;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 Inter,system-ui,sans-serif;overflow:hidden;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  -webkit-tap-highlight-color:transparent;user-select:none}
+button{font:600 16px Inter,system-ui,sans-serif;min-height:44px;border-radius:999px;border:0;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{height:100%;display:grid;grid-template-rows:auto 1fr auto;padding:14px clamp(14px,3vw,32px)}
+#top{display:flex;justify-content:space-between;align-items:center;gap:12px;color:var(--dim);font-size:14px}
+#status{display:flex;align-items:center;gap:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#dot{width:10px;height:10px;border-radius:50%;background:#555;flex:none}
+#dot.on{background:#34d399}#dot.wait{background:#fbbf24;animation:blink 1s infinite}
+@keyframes blink{50%{opacity:.25}}
+.ghost{background:transparent;color:var(--dim);padding:0 14px;border:1px solid #2a2a30}
+#main{display:grid;place-items:center;position:relative;cursor:pointer}
+#readout{display:flex;align-items:center;gap:clamp(8px,2vmin,24px);line-height:.8}
+#bpm{font:700 clamp(120px,min(46vw,62vh),620px)/.8 "Barlow Condensed",Impact,sans-serif;color:var(--z);
+  font-variant-numeric:tabular-nums;letter-spacing:-.02em;transition:color .6s}
+#side{display:flex;flex-direction:column;align-items:center;gap:clamp(6px,2vmin,18px)}
+#heart{width:clamp(36px,9vmin,110px);height:auto;fill:var(--z);transition:fill .6s;transform-origin:center}
+#heart.beat{animation:beat var(--p,1s) infinite}
+@keyframes beat{0%,100%{transform:scale(1)}12%{transform:scale(1.18)}24%{transform:scale(.96)}36%{transform:scale(1.08)}}
+#unit{font:500 clamp(18px,4vmin,44px) "Barlow Condensed",sans-serif;color:var(--dim);letter-spacing:.04em}
+#zone{position:absolute;bottom:4%;font:500 clamp(16px,3.4vmin,34px) "Barlow Condensed",sans-serif;color:var(--z);transition:color .6s}
+#hint{position:absolute;bottom:4%;color:var(--dim);font-size:14px}
+</style>
+<div id="app">
+  <div id="top">
+    <div id="status"><span id="dot"></span><span id="stxt">Not connected</span></div>
+    <div style="display:flex;gap:8px">
+      <button class="ghost" id="setBtn" aria-label="Settings">Max HR <span id="maxLbl">190</span></button>
+    </div>
+  </div>
+
+  <div id="main" title="Tap for full screen">
+    <div id="readout">
+      <div id="bpm">--</div>
+      <div id="side">
+        <svg id="heart" viewBox="0 0 24 22" aria-hidden="true"><path d="M12 21.6 10.3 20C4.2 14.5.2 10.9.2 6.4.2 2.9 2.9.2 6.4.2c2 0 3.9.9 5.6 2.4C13.7 1.1 15.6.2 17.6.2c3.5 0 6.2 2.7 6.2 6.2 0 4.5-4 8.1-10.1 13.6Z"/></svg>
+        <div id="unit">BPM</div>
+      </div>
+    </div>
+    <div id="zone"></div>
+    <div id="hint"></div>
+  </div>
+
+  <div id="bottom"></div>
+</div>
+
+<style>
+#bottom{display:grid;grid-template-columns:auto minmax(0,1fr);gap:clamp(12px,3vw,36px);align-items:end}
+#stats{display:flex;gap:clamp(14px,3vw,32px)}
+.st b{display:block;font:700 clamp(26px,5vmin,48px)/1 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.st span{color:var(--dim);font-size:13px}
+.fig{position:relative;height:clamp(50px,11vh,110px)}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+#connect{position:fixed;left:50%;bottom:calc(28vh + env(safe-area-inset-bottom));transform:translateX(-50%);
+  background:#ef4444;color:#fff;padding:0 32px;min-height:56px;font-size:18px;box-shadow:0 10px 30px #ef444455;white-space:nowrap}
+#connect[hidden]{display:none}
+#msg{position:fixed;left:50%;top:64px;transform:translateX(-50%);width:min(560px,92vw);background:#1b1b20;border:1px solid #2f2f36;
+  border-radius:14px;padding:14px 16px;font-size:15px;color:#e4e4e7}
+#msg[hidden]{display:none}
+#msg a{color:#fca5a5}
+dialog{background:#1b1b20;color:var(--ink);border:1px solid #2f2f36;border-radius:16px;padding:20px;width:min(360px,92vw)}
+dialog::backdrop{background:#000a}
+dialog label{display:block;color:var(--dim);font-size:14px;margin-bottom:6px}
+dialog input{width:100%;font:600 22px Inter,sans-serif;padding:10px 12px;border-radius:10px;border:1px solid #3a3a42;background:#0f0f12;color:#fff}
+dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.pri{background:#ef4444;color:#fff;padding:0 20px}
+@media (max-width:600px) and (orientation:portrait){
+  #readout{flex-direction:column}
+  #side{flex-direction:row}
+  #bpm{font-size:clamp(120px,58vw,400px)}
+  #bottom{grid-template-columns:1fr}
+}
+@media (max-height:420px){#top{font-size:12px}.st b{font-size:24px}#bpm{font-size:min(40vw,66vh)}}
+</style>
+<button id="connect">Connect heart-rate strap</button>
+<div id="msg" hidden></div>
+<dialog id="dlg">
+  <form method="dialog" id="dlgForm">
+    <label for="maxIn">Your maximum heart rate (sets the colour zones)</label>
+    <input id="maxIn" type="number" inputmode="numeric" min="120" max="230">
+    <div class="row"><button class="ghost" value="cancel" type="button" id="dlgCancel">Cancel</button><button class="pri" value="ok">Save</button></div>
+  </form>
+</dialog>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const bpmEl=$('bpm'), heart=$('heart'), zoneEl=$('zone'), hint=$('hint'), dot=$('dot'), stxt=$('stxt'),
+      connectBtn=$('connect'), msg=$('msg'), bottom=$('bottom');
+
+bottom.innerHTML = `<div id="stats">
+  <div class="st"><b id="avg">--</b><span>Avg</span></div>
+  <div class="st"><b id="max">--</b><span>Max</span></div>
+  <div class="st"><b id="time">0:00</b><span>Time</span></div>
+  <div class="st" id="batWrap" hidden><b id="bat">--</b><span>Battery</span></div>
+</div><div class="fig"><svg id="trace"></svg></div>`;
+
+let maxHR = 190;
+try { maxHR = +localStorage.getItem('maxHR') || 190; } catch(e) {}
+$('maxLbl').textContent = maxHR;
+
+const ZONES = [[.5,'Warm-up','#9ca3af'],[.6,'Zone 1 · Easy','#60a5fa'],[.7,'Zone 2 · Endurance','#34d399'],
+               [.8,'Zone 3 · Tempo','#fbbf24'],[.9,'Zone 4 · Threshold','#fb923c'],[9,'Zone 5 · Max','#ef4444']];
+let device=null, hist=[], sum=0, n=0, peak=0, start=0, lastAt=0, wake=null, manualStop=false, demoT=null;
+
+function setStatus(t, cls){ stxt.textContent=t; dot.className=cls||''; }
+function show(html){ msg.innerHTML=html; msg.hidden=!html; }
+
+function onBpm(v){
+  const now=Date.now();
+  if(!start) start=now;
+  lastAt=now;
+  bpmEl.textContent=v;
+  if(v>0){
+    sum+=v; n++; peak=Math.max(peak,v);
+    $('avg').textContent=Math.round(sum/n); $('max').textContent=peak;
+    heart.style.setProperty('--p',(60/v).toFixed(3)+'s'); heart.classList.add('beat');
+  }
+  const pct=v/maxHR, z=ZONES.find(z=>pct<z[0]);
+  document.documentElement.style.setProperty('--z',z[2]);
+  zoneEl.textContent = v>0 ? `${z[1]} · ${Math.round(pct*100)}%` : '';
+  hint.textContent = hint.dataset.nc ? 'Strap not touching skin' : '';
+  hist.push([now,v]); while(hist.length && now-hist[0][0]>120000) hist.shift();
+  draw();
+}
+
+const trace=$('trace');
+function draw(){
+  const W=trace.clientWidth,H=trace.clientHeight;
+  if(!W||hist.length<2){trace.innerHTML='';return;}
+  const vs=hist.map(h=>h[1]).filter(v=>v>0); if(!vs.length) return;
+  const lo=Math.min(...vs)-5, hi=Math.max(...vs)+5, t1=hist[hist.length-1][0], t0=t1-120000;
+  const pts=hist.filter(h=>h[1]>0).map(h=>`${((h[0]-t0)/120000*W).toFixed(1)},${(H-4-(h[1]-lo)/(hi-lo)*(H-8)).toFixed(1)}`).join(' ');
+  trace.innerHTML=`<polyline points="${pts}" fill="none" stroke="var(--z)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" opacity=".9"/>
+   <text x="${W}" y="12" text-anchor="end" fill="#8b8b93" font-size="12">${W>260?'last 2 min · ':''}${Math.round(hi-5)}</text>
+   <text x="${W}" y="${H-2}" text-anchor="end" fill="#8b8b93" font-size="12">${Math.round(lo+5)}</text>`;
+}
+const ro=new ResizeObserver(draw); ro.observe(trace);
+
+setInterval(()=>{
+  if(start){ const s=Math.floor((Date.now()-start)/1000), h=Math.floor(s/3600), m=Math.floor(s/60)%60, ss=String(s%60).padStart(2,'0');
+    $('time').textContent = h ? `${h}:${String(m).padStart(2,'0')}:${ss}` : `${m}:${ss}`; }
+  if(lastAt && Date.now()-lastAt>5000 && device){ heart.classList.remove('beat'); hint.textContent='No signal — check the strap is snug and moist'; zoneEl.textContent=''; }
+},1000);
+
+function parseHR(dv){
+  const f=dv.getUint8(0), v = f&1 ? dv.getUint16(1,true) : dv.getUint8(1);
+  const contactSupported=f&4, contact=f&2;
+  hint.dataset.nc = (contactSupported && !contact) ? '1' : '';
+  return v;
+}
+
+async function keepAwake(){
+  try{ if('wakeLock' in navigator && !wake){ wake=await navigator.wakeLock.request('screen'); wake.addEventListener('release',()=>wake=null); } }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && (device||demoT)) keepAwake(); });
+
+async function attach(){
+  setStatus(`Connecting to ${device.name||'strap'}…`,'wait');
+  const server=await device.gatt.connect();
+  const svc=await server.getPrimaryService('heart_rate');
+  const ch=await svc.getCharacteristic('heart_rate_measurement');
+  ch.addEventListener('characteristicvaluechanged',e=>onBpm(parseHR(e.target.value)));
+  await ch.startNotifications();
+  setStatus(device.name||'Heart-rate strap','on');
+  connectBtn.hidden=true; show('');
+  try{
+    const b=await (await server.getPrimaryService('battery_service')).getCharacteristic('battery_level');
+    const v=await b.readValue(); $('bat').textContent=v.getUint8(0)+'%'; $('batWrap').hidden=false;
+  }catch(e){}
+}
+
+async function reconnect(){
+  if(manualStop||!device) return;
+  heart.classList.remove('beat');
+  for(let i=0;i<30 && !manualStop;i++){
+    setStatus(`Signal lost — reconnecting (${i+1})…`,'wait');
+    try{ await attach(); return; }catch(e){ await new Promise(r=>setTimeout(r,Math.min(2000+i*1000,8000))); }
+  }
+  setStatus('Disconnected'); connectBtn.hidden=false; connectBtn.textContent='Reconnect';
+}
+
+async function connect(){
+  show('');
+  if(!navigator.bluetooth){
+    show(`This browser can't use Bluetooth. Open this page in <b>Chrome on Android</b> and make sure Bluetooth and Location are on.`);
+    return;
+  }
+  try{
+    // Must be the very first call after the tap: anything awaited before it uses up the tap.
+    device=await navigator.bluetooth.requestDevice({filters:[{services:['heart_rate']}],optionalServices:['battery_service']});
+    manualStop=false;
+    device.addEventListener('gattserverdisconnected',reconnect);
+    await attach();
+    keepAwake();
+    hint.textContent='Tap the number for full screen';
+  }catch(e){
+    if(e.name==='NotFoundError'){ setStatus('Not connected'); show(`No strap chosen. If yours didn't show up, wet the strap's contacts, put it on, and <b>close Magene Utility</b> — most straps allow only one phone app at a time.`); }
+    else if(e.name==='SecurityError'||e.name==='NotAllowedError'){ show(`Bluetooth was refused (${String(e.message).replace(/[<>&]/g,'')}). Check that Chrome has the <b>Nearby devices</b> and <b>Location</b> permissions in Android Settings → Apps → Chrome → Permissions, then tap Connect again.`); }
+    else { setStatus('Connection failed'); show(`Couldn't connect: ${String(e.message).replace(/[<>&]/g,'')}. Make sure Magene Utility is closed, then try again.`); }
+  }
+}
+
+connectBtn.addEventListener('click',connect);
+$('main').addEventListener('click',async()=>{
+  try{ document.fullscreenElement ? await document.exitFullscreen() : await document.documentElement.requestFullscreen({navigationUI:'hide'}); }catch(e){}
+});
+
+// Demo: add #demo to the URL to see the screen without a strap
+if(location.hash==='#demo'){
+  let v=72; connectBtn.hidden=true; setStatus('Demo data (no strap)','on'); device=null;
+  demoT=setInterval(()=>{ v=Math.max(55,Math.min(185,Math.round(v+(Math.random()-.42)*6))); onBpm(v); },1000);
+}
+
+const dlg=$('dlg');
+$('setBtn').addEventListener('click',()=>{ $('maxIn').value=maxHR; dlg.showModal(); });
+$('dlgCancel').addEventListener('click',()=>dlg.close());
+$('dlgForm').addEventListener('submit',e=>{
+  const v=+$('maxIn').value;
+  if(v>=120&&v<=230){ maxHR=v; $('maxLbl').textContent=v; try{localStorage.setItem('maxHR',v);}catch(e){} }
+  const last=hist.length?hist[hist.length-1][1]:0; if(last) onBpm(last);
+});
+}
+try{ if('serviceWorker' in navigator) navigator.serviceWorker.register('hr-sw.js').catch(()=>{}); }catch(e){}
+</script>
+</body>
+</html>

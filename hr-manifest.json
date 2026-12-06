@@ -1,0 +1,16 @@
+{
+  "name": "Heart Rate Live",
+  "short_name": "Heart Rate",
+  "description": "Full-screen live heart rate from a Bluetooth strap",
+  "id": "hr.html",
+  "start_url": "hr.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0b0b0d",
+  "theme_color": "#0b0b0d",
+  "icons": [
+    { "src": "hr-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "hr-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
